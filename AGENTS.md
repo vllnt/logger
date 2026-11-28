@@ -19,8 +19,9 @@ src/
   index.ts      ← main entry (core + backend preset)
 tests/          ← vitest tests, one file per module; package.test.ts checks the tarball and
                   docs/API.md; readme.test.ts checks README, llms.txt and package metadata;
-                  workflows.test.ts checks that workflows build before testing; docs-helpers.ts
-                  is shared by the docs tests
+                  workflows.test.ts checks that workflows build before testing and that CI and
+                  publish use only SHA-pinned actions/* actions; docs-helpers.ts is shared by
+                  the docs tests
 docs/API.md     ← public API reference, shipped in the npm package
 llms.txt        ← agent index, shipped in the npm package
 ```
@@ -75,7 +76,7 @@ Node.js is pinned in `.node-version`; pnpm is pinned by `packageManager` in `pac
 Nothing is published from a local machine. `.github/workflows/publish.yml` uses npm
 trusted publishing (OIDC) with provenance and holds no npm token.
 
-- Canary (`@canary`): every push to `main` that touches the package.
+- Canary (`@canary`): every push to `main`, or a manual run on `main`.
 - Stable (`@latest`): only a pushed `vX.Y.Z` tag on a `main` commit whose `package.json`
   version is `X.Y.Z` and whose `CHANGELOG.md` has a `## [X.Y.Z]` entry. Merging to `main`
   never publishes `@latest`.

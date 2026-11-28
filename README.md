@@ -188,7 +188,7 @@ See [CONTRIBUTING.md](https://github.com/vllnt/logger/blob/main/CONTRIBUTING.md)
 `.github/workflows/publish.yml` with npm trusted publishing and provenance; nothing is published from a
 local machine. Maintainers only.
 
-- Canary (`@canary`): every push to `main` that touches the package publishes one
+- Canary (`@canary`): every push to `main`, or a manual run on `main`, publishes one
   (`pnpm add @vllnt/logger@canary`).
 - Stable (`@latest`): merge a PR that sets `package.json` `version` and adds a matching
   `## [X.Y.Z]` entry to `CHANGELOG.md`, then push the tag `vX.Y.Z` on that `main` commit.

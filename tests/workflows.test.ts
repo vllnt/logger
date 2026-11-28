@@ -1,7 +1,8 @@
 /**
  * `tests/package.test.ts` skips its built-files check when `dist/` is missing, so
  * every workflow job that runs the tests must build first. The publish and CI
- * quality jobs must also run `pnpm test:package` on the built package.
+ * quality jobs must also run `pnpm test:package` on the built package. CI and publish
+ * use only GitHub's `actions/*` actions, each pinned to a commit SHA.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -61,6 +62,22 @@ describe("workflows", () => {
       expect(testPackage, `${file} quality job has no pnpm test:package step`).not.toBe(-1);
       expect(build, `${file} quality job has no pnpm build step`).not.toBe(-1);
       expect(testPackage > build, `${file} runs pnpm test:package before pnpm build`).toBe(true);
+    },
+  );
+
+  it.each(["publish.yml", "ci.yml"])(
+    "%s uses only GitHub's actions/* actions, pinned to a commit SHA with its version",
+    (file) => {
+      const uses = readFileSync(join(workflowsDir, file), "utf8")
+        .split("\n")
+        .filter((line) => /^\s*-?\s*uses:/.test(line))
+        .map((line) => line.trim());
+      expect(uses.length).toBeGreaterThan(0);
+      for (const line of uses) {
+        expect(line, `${file}: pin to actions/<name>@<sha> # vX.Y.Z`).toMatch(
+          /^-?\s*uses: actions\/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/,
+        );
+      }
     },
   );
 

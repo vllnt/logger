@@ -19,8 +19,9 @@ src/
   index.ts      ← main entry (core + backend preset)
 tests/          ← vitest tests, one file per module; package.test.ts checks the tarball and
                   docs/API.md; readme.test.ts checks README, llms.txt and package metadata;
-                  workflows.test.ts checks that workflows build before testing; docs-helpers.ts
-                  is shared by the docs tests
+                  workflows.test.ts checks that workflows build before testing and that CI and
+                  publish use only SHA-pinned actions/* actions; docs-helpers.ts is shared by
+                  the docs tests
 docs/API.md     ← public API reference, shipped in the npm package
 llms.txt        ← agent index, shipped in the npm package
 ```

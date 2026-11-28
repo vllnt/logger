@@ -60,10 +60,11 @@ All notable changes to this project are documented here. The format follows
 - Releases: `@latest` publishes only from a `vX.Y.Z` tag on `main` (pushed, or picked for a manual
   run) instead of a manual run that bumped the version, and a manual run on `main` now publishes a
   canary. Every push to `main` publishes a canary, whatever files it changes, and a canary built
-  after a release is numbered above it (for example `0.2.1-canary.<sha>` after `0.2.0`). GitHub release notes now come from this file. No
-  action needed.
-- Development only: CI and release workflow hardening, more tests and package checks, and
-  upgraded development dependencies. Runtime and peer dependencies are still none.
+  after a release is numbered above it (for example `0.2.1-canary.<sha>` after `0.2.0`). GitHub
+  release notes now come from this file. No action needed.
+- Development only: CI and release workflow hardening (pnpm through Corepack), more tests and
+  package checks, and upgraded development dependencies. Runtime and peer dependencies are still
+  none.
 
 ## [0.1.2] - 2026-03-10
 

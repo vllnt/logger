@@ -10,6 +10,17 @@ All notable changes to this project are documented here. The format follows
 
 - `consoleOutput` skips a `toJSON` function at the top level of the log data. Before, the line was
   that function's result, or the text `undefined`, and lost `event`, `level` and `timestamp`.
+- Development only: the repository privacy check no longer silently misses or misreports on macOS.
+  git grep on macOS reads `\b`, `\w`, `\s` and similar escapes as plain letters, and the macOS
+  regex library (also behind grep) mishandles some alternations, so a pattern could miss a match
+  or report a wrong one. On macOS, patterns are now rewritten to forms that library runs like GNU
+  regex. Shapes it cannot run that way stop the check with an error:
+  `\B`, back-references, `` \` `` and `\'`, `{,n}`, two alternatives that can match empty (such
+  as `(^|\b)`), and a group followed by `*`, `+`, `?` or `{}` that holds a word boundary or an
+  alternative that can match empty. `[[:<:]]` and `[[:>:]]` are refused everywhere. Linux uses
+  patterns as written. In CI, an invalid `PRIVACY_DENYLIST_EXTRA` line now fails the job instead
+  of dropping the whole secret. The package contents and commit email checks run under the macOS
+  default bash 3.2.
 
 ## [0.2.0] - 2026-11-28
 

@@ -457,6 +457,43 @@ describe("consoleOutput", () => {
     infoSpy.mockRestore();
   });
 
+  it.each([
+    ["undefined", () => undefined],
+    ["another object", () => ({ id: "replaced" })],
+  ])("ignores a toJSON function in data that returns %s", (_label, toJSON) => {
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+
+    consoleOutput(
+      formatLogEntry("info", "user.loaded", { toJSON, userId: "u1" }),
+    );
+
+    const line: unknown = infoSpy.mock.calls[0]![0];
+    expect(typeof line).toBe("string");
+    const parsed = JSON.parse(line as string);
+    expect(parsed).toMatchObject({
+      event: "user.loaded",
+      level: "info",
+      userId: "u1",
+    });
+    expect(parsed).not.toHaveProperty("id");
+    expect(parsed).toHaveProperty("timestamp");
+
+    infoSpy.mockRestore();
+  });
+
+  it("keeps a toJSON data field that is not a function", () => {
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+
+    consoleOutput(formatLogEntry("info", "plain", { toJSON: "kept" }));
+
+    expect(JSON.parse(infoSpy.mock.calls[0]![0] as string)).toMatchObject({
+      event: "plain",
+      toJSON: "kept",
+    });
+
+    infoSpy.mockRestore();
+  });
+
   it("serializes Error values with name, message and stack", () => {
     const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
 

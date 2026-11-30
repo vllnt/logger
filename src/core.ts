@@ -354,6 +354,20 @@ function serializeErrorLine(entry: LogEntry): string {
 }
 
 /**
+ * A `toJSON` function spread in from data would make JSON.stringify write its
+ * result instead of the entry (or nothing, when it returns undefined), losing
+ * `event`, `level` and `timestamp`. Serialize the entry without it; a function
+ * is never written anyway.
+ */
+function withoutToJSON(entry: LogEntry): LogEntry {
+  if (typeof entry.toJSON !== "function") {
+    return entry;
+  }
+  const { toJSON: _toJSON, ...fields } = entry;
+  return fields;
+}
+
+/**
  * Default console output handler. Never throws, for any `LogEntry`. It handles
  * BigInt, Error (from any realm) and circular values; anything still
  * unserializable (a throwing toJSON or getter, or data nested thousands of
@@ -364,7 +378,7 @@ function serializeErrorLine(entry: LogEntry): string {
 export function consoleOutput(entry: LogEntry): void {
   let message: string;
   try {
-    message = JSON.stringify(entry, createReplacer());
+    message = JSON.stringify(withoutToJSON(entry), createReplacer());
   } catch {
     message = serializeErrorLine(entry);
   }

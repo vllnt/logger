@@ -10,6 +10,12 @@ All notable changes to this project are documented here. The format follows
 
 - `consoleOutput` skips a `toJSON` function at the top level of the log data. Before, the line was
   that function's result, or the text `undefined`, and lost `event`, `level` and `timestamp`.
+- Development only: the repository privacy check gives the same result on macOS as on Linux.
+  Before, git grep on macOS read `\b`, `\w`, `\s` and similar escapes as plain letters, so a
+  pattern could miss a match or report a wrong one. Patterns the macOS engine cannot run exactly
+  (`\B`, back-references, `{,n}`) and the GNU-only `` \` `` and `\'` now stop the check with an
+  error instead of matching differently. The package contents check runs under the macOS default
+  bash 3.2.
 
 ## [0.2.0] - 2026-11-28
 

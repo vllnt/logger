@@ -23,14 +23,14 @@ LAST_OUTPUT=""
 # plant <text>: write a one-line fixture.
 plant() { printf '%s\n' "$1" > "$REPO/doc.md"; }
 
-# check <name> <expected exit> [VAR=value ...]
+# check <name> <expected exit, or exits joined by |> [VAR=value ...]
 check() {
   local name="$1" expected="$2"; shift 2
   git -C "$REPO" add -A
   local status
   LAST_OUTPUT="$(cd "$REPO" && env "$@" bash scripts/privacy-denylist.sh 2>&1)"
   status=$?
-  if [[ "$status" != "$expected" ]]; then
+  if [[ "|$expected|" != *"|$status|"* ]]; then
     printf 'FAIL %s: expected exit %s, got %s\n%s\n' "$name" "$expected" "$status" "$LAST_OUTPUT" >&2
     failures=$((failures + 1))
     return
@@ -135,6 +135,28 @@ check "invalid private pattern reports its source and line" 2 "PRIVACY_DENYLIST_
 grep -q 'extra pattern line 3' <<< "$LAST_OUTPUT" || { echo "FAIL invalid pattern source or line not reported" >&2; failures=$((failures + 1)); }
 check "escaped backslash before a letter is a literal" 0 'PRIVACY_DENYLIST_EXTRA=acme\\d'
 check "supported escapes and alternation pass" 0 'PRIVACY_DENYLIST_EXTRA=\bacme\s+(widget|gadget)\b'
+
+# GNU escapes (Linux) that macOS regex reads as plain letters must still match there.
+plant "the acme  widget team"
+check "supported escapes and alternation match" 1 'PRIVACY_DENYLIST_EXTRA=\bacme\s+(widget|gadget)\b'
+check "word-boundary private pattern fails" 1 'PRIVACY_DENYLIST_EXTRA=\bacme\b'
+refute "word-boundary pattern text leaked to output" "acme"
+check "word-start and word-end private pattern fails" 1 'PRIVACY_DENYLIST_EXTRA=\<widget\>'
+check "class escapes in a private pattern fail" 1 'PRIVACY_DENYLIST_EXTRA=acme\s\S*\W\w+'
+check "word boundary inside a word does not match" 0 'PRIVACY_DENYLIST_EXTRA=\bcme\b'
+check "escapes inside brackets stay literal" 0 'PRIVACY_DENYLIST_EXTRA=acme[\s]+widget'
+check "non-boundary escape matches or is an error, never a pass" '1|2' 'PRIVACY_DENYLIST_EXTRA=a\Bcme'
+refute "non-boundary pattern text leaked to output" "acme"
+check "word boundary in a repeated group matches or is an error, never a pass" '1|2' 'PRIVACY_DENYLIST_EXTRA=(\bacme )+'
+check "buffer anchor escape is an error" 2 "PRIVACY_DENYLIST_EXTRA=acme\\'"
+check "word boundary before an optional letter still matches" 1 'PRIVACY_DENYLIST_EXTRA=[a-z]+\bx?[ ]'
+check "many word boundaries stay fast and match" 1 "PRIVACY_DENYLIST_EXTRA=$(printf '\\b%s\\b|' one two three four five six seven eight)\\bwidget\\b"
+check "bracket edge cases before a word boundary match" 1 'PRIVACY_DENYLIST_EXTRA=[]a]cme\b[^]x][[:space:]]widget\b'
+check "escaped backslash before b is a literal" 0 'PRIVACY_DENYLIST_EXTRA=\\bacme'
+check "back-reference matches or is an error, never a pass" '1|2' 'PRIVACY_DENYLIST_EXTRA=(t) \1eam'
+check "open lower bound matches or is an error, never a pass" '1|2' 'PRIVACY_DENYLIST_EXTRA=acme {,3}widget'
+check "optional group with a word boundary matches or is an error, never a pass" '1|2' 'PRIVACY_DENYLIST_EXTRA=acme(\b)?'
+plant "Plain documentation."
 
 printf 'acme-widget appears here\n' >> "$REPO/doc.md"
 check "crlf and blank private lines are normalized" 1 "PRIVACY_DENYLIST_EXTRA=$(printf 'foo\r\n\r\n\nacme-widget\r\n')"

@@ -175,6 +175,10 @@ done
 check "line start or a separator before a name matches" 1 'PRIVACY_DENYLIST_EXTRA=(^|[^a-z])acme'
 check "a separator or line end after a name matches" 1 'PRIVACY_DENYLIST_EXTRA=team([^a-z]|$)'
 check "macOS-only word-boundary class is an error" 2 'PRIVACY_DENYLIST_EXTRA=[[:<:]]acme'
+check "stray brace is an error" 2 'PRIVACY_DENYLIST_EXTRA=acme{x\bwidget}'
+check "open-ended and exact intervals match" 1 "PRIVACY_DENYLIST_EXTRA=$(printf 'acme {1,}widget\nacme {2}widget')"
+printf 'see [<] here\n' > "$REPO/doc.md"
+check "word-boundary class text after an escaped bracket is literal" 1 'PRIVACY_DENYLIST_EXTRA=\[[:<:]]'
 printf 'the acme  widget team' > "$REPO/doc.md"
 check "buffer anchor escape matches, or is refused on macOS" "$MATCH_OR_REFUSED" "PRIVACY_DENYLIST_EXTRA=team\\'"
 plant "Plain documentation."
@@ -217,6 +221,16 @@ printf 'acme' > "$REPO/.privacy-denylist.local"
 plant "only foo here"
 check "local file and secret patterns stay separate" 1 PRIVACY_DENYLIST_EXTRA=foo
 rm "$REPO/.privacy-denylist.local"
+
+plant "Plain documentation."
+check "invalid secret line is annotated under CI" 2 CI=true 'PRIVACY_DENYLIST_EXTRA=acme['
+grep -q '::error title=Privacy guard::PRIVACY_DENYLIST_EXTRA' <<< "$LAST_OUTPUT" || { echo "FAIL invalid secret line not annotated" >&2; failures=$((failures + 1)); }
+refute "invalid secret pattern text leaked to output" "acme"
+cp "$REPO/.privacy-denylist" "$REPO/deny.bak"
+printf '[unclosed\n' >> "$REPO/.privacy-denylist"
+check "invalid tracked line is an error under CI" 2 CI=true PRIVACY_DENYLIST_EXTRA=acme
+refute "invalid tracked line blamed on the secret" "PRIVACY_DENYLIST_EXTRA"
+mv "$REPO/deny.bak" "$REPO/.privacy-denylist"
 
 rm "$REPO/.privacy-denylist"
 check "missing denylist file is an error" 2 NOOP=1

@@ -67,10 +67,12 @@ if deny_probe -q '^\<\w\b\s\S\>$' text; then GNU_ESCAPES=1; else GNU_ESCAPES=0; 
 # literal word character becomes the one it can be; any other \b doubles the
 # variants, one with a word start and one with a word end, which together match
 # what \b matches. Bracket expressions are copied unchanged.
-# Refused: \B, back-references, \` and \', {,n}, more than 64 variants, and the
+# Refused: \B, back-references, \` and \', a { that does not start an interval
+# such as {3} {1,} {1,3}, [[:<:]] and [[:>:]], more than 64 variants, and the
 # shapes the library mishandles: two alternatives of one group (or of the whole
 # pattern) that can match empty, such as (^|\b), and a group followed by * + ? or
 # {} that contains a word boundary or an alternative that can match empty.
+INTERVAL='^[{][0-9]+(,[0-9]*)?[}]'
 portable() {
   local p="$1" i=0 d=0 c next add v kind q gnul gbnd
   local -a out=("") next_out cur=(1) nul=(0) bnd=(0)
@@ -124,14 +126,14 @@ portable() {
       done
       add="${p:i:j-i+1}"
       i=$j
+      # [[:<:]] and [[:>:]] exist only in the macOS library and fail in CI.
+      [[ "$add" == '[[:<:]]' || "$add" == '[[:>:]]' ]] && return 1
     elif [[ "$c" == '{' ]]; then
-      [[ "${p:i+1:1}" == ',' ]] && return 1
+      # Only a whole interval such as {3} {1,} {1,3}; GNU regex rejects a stray {.
+      [[ "${p:i}" =~ $INTERVAL ]] || return 1
       kind=quantifier
-      if [[ "${p:i}" == *'}'* ]]; then
-        add="${p:i}"
-        add="${add%%\}*}}"
-        i=$((i + ${#add} - 1))
-      fi
+      add="${BASH_REMATCH[0]}"
+      i=$((i + ${#add} - 1))
     elif [[ "$c" == [*+?] ]]; then
       kind=quantifier
     elif [[ "$c" == '^' || "$c" == '$' ]]; then
@@ -180,11 +182,6 @@ valid_regexes() {
       echo "error: $source pattern line $n uses an escape extended regex does not support" >&2
       return 1
     fi
-    # [[:<:]] and [[:>:]] exist only in the macOS library; use \< \> or \b.
-    if [[ "$line" == *'[[:<:]]'* || "$line" == *'[[:>:]]'* ]]; then
-      echo "error: $source pattern line $n uses a word-boundary class only macOS supports" >&2
-      return 1
-    fi
     variants=("$line")
     if [[ "$GNU_ESCAPES" == 0 ]]; then
       if ! variant="$(portable "$line")"; then
@@ -230,7 +227,10 @@ if [[ ! -s "$tracked" ]]; then
 fi
 valid_regexes "$DENY" "tracked" deny_probe "$patterns" || exit 2
 valid_regexes "$local_raw" "local" deny_probe "$patterns" || exit 2
-valid_regexes "$extra_raw" "extra" deny_probe "$patterns" || exit 2
+if ! valid_regexes "$extra_raw" "extra" deny_probe "$patterns"; then
+  [[ "${CI:-}" == "true" ]] && echo "::error title=Privacy guard::PRIVACY_DENYLIST_EXTRA has an invalid pattern line (number above). Fix the Actions secret."
+  exit 2
+fi
 [[ -f "$ALLOW" ]] && { valid_regexes "$ALLOW" "allowlist" allow_probe "$allow_patterns" || exit 2; }
 if [[ -s "$allow_patterns" ]] && [[ -z "$(printf '%s\n' 'zz/canary.md:1:canary.ts''.net' | grep -avEf "$allow_patterns")" ]]; then
   echo "error: allowlist is too broad; it would hide an obvious match" >&2

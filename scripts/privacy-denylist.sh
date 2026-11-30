@@ -51,30 +51,33 @@ deny_probe() { (cd "$probe" && git grep --no-index -h -iE "$1" -e "$2" -- "$3" 2
 allow_probe() { grep -E "$1" -e "$2" -- "$probe/$3" 2> /dev/null; }
 
 # A backslash before a letter or 0, other than \b \B \s \S \w \W, is a PCRE-style
-# escape (\d, \x41, \Q, \p{L}) that extended regex silently misreads; \` and \' are
-# GNU-only buffer anchors.
-UNSUPPORTED_ESCAPE='(^|[^\])(\\\\)*\\[AC-RT-VX-Zac-rt-vx-z0`'"'"']'
+# escape (\d, \x41, \Q, \p{L}) that extended regex silently misreads.
+UNSUPPORTED_ESCAPE='(^|[^\])(\\\\)*\\[AC-RT-VX-Zac-rt-vx-z0]'
 
 # GNU regex (Linux) reads \b \B \< \> \w \W \s \S as word and space escapes. The
 # macOS regex library behind git grep reads most of them as plain letters, so a
-# pattern such as \bname\b silently stops matching. There, deny patterns are
-# rewritten (see portable) before they are validated and used.
+# pattern such as \bname\b silently stops matching, and it mishandles some
+# alternations (grep there too). On macOS every pattern is rewritten or refused (see
+# portable) before it is validated and used. Linux uses the patterns as written.
 if deny_probe -q '^\<\w\b\s\S\>$' text; then GNU_ESCAPES=1; else GNU_ESCAPES=0; fi
 
-# portable <pattern>: print the pattern for a git grep without GNU escapes, one line
-# per variant. \w \W \s \S become POSIX classes and \< \> become [[:<:]] [[:>:]].
-# A \b next to a literal word character becomes the one it can be; any other \b
-# doubles the variants, one with a word start and one with a word end, which
-# together match exactly what \b matches (the macOS engine mishandles an
-# alternation of the two). Bracket expressions are copied unchanged. Returns 1 for
-# what has no exact rewrite: \B, a back-reference, {,n}, a word boundary inside a
-# group followed by * + ? or {}, or more than 64 variants.
+# portable <pattern>: print the pattern for the macOS regex library, one line per
+# variant, or return 1 when that library could match it differently from GNU regex.
+# \w \W \s \S become POSIX classes and \< \> become [[:<:]] [[:>:]]. A \b next to a
+# literal word character becomes the one it can be; any other \b doubles the
+# variants, one with a word start and one with a word end, which together match
+# what \b matches. Bracket expressions are copied unchanged.
+# Refused: \B, back-references, \` and \', {,n}, more than 64 variants, and the
+# shapes the library mishandles: two alternatives of one group (or of the whole
+# pattern) that can match empty, such as (^|\b), and a group followed by * + ? or
+# {} that contains a word boundary or an alternative that can match empty.
 portable() {
-  local p="$1" i=0 c next add v
-  local -a out=("") next_out groups=()
+  local p="$1" i=0 d=0 c next add v kind q gnul gbnd
+  local -a out=("") next_out cur=(1) nul=(0) bnd=(0)
   while (( i < ${#p} )); do
     c="${p:i:1}"
     add="$c"
+    kind=consume
     if [[ "$c" == "\\" ]]; then
       next="${p:i+1:1}"
       i=$((i + 1))
@@ -84,7 +87,8 @@ portable() {
         s) add='[[:space:]]' ;;
         S) add='[^[:space:]]' ;;
         '<'|'>'|b)
-          for v in "${!groups[@]}"; do groups[v]=1; done
+          kind=assert
+          bnd[d]=1
           if [[ "$next" == '<' ]]; then
             add='[[:<:]]'
           elif [[ "$next" == '>' ]]; then
@@ -100,7 +104,7 @@ portable() {
             (( ${#out[@]} > 64 )) && return 1
             add=""
           fi ;;
-        B|[1-9]) return 1 ;;
+        B|[1-9]|'`'|"'") return 1 ;;
         *) add="\\$next" ;;
       esac
     elif [[ "$c" == '[' ]]; then
@@ -120,25 +124,53 @@ portable() {
       done
       add="${p:i:j-i+1}"
       i=$j
-    elif [[ "$c" == '{' && "${p:i+1:1}" == ',' ]]; then
-      return 1
+    elif [[ "$c" == '{' ]]; then
+      [[ "${p:i+1:1}" == ',' ]] && return 1
+      kind=quantifier
+      if [[ "${p:i}" == *'}'* ]]; then
+        add="${p:i}"
+        add="${add%%\}*}}"
+        i=$((i + ${#add} - 1))
+      fi
+    elif [[ "$c" == [*+?] ]]; then
+      kind=quantifier
+    elif [[ "$c" == '^' || "$c" == '$' ]]; then
+      kind=assert
+    elif [[ "$c" == '|' ]]; then
+      kind=quantifier
+      (( cur[d] )) && nul[d]=$((nul[d] + 1))
+      (( nul[d] > 1 )) && return 1
+      cur[d]=1
     elif [[ "$c" == '(' ]]; then
-      groups+=(0)
-    elif [[ "$c" == ')' ]] && (( ${#groups[@]} )); then
-      [[ "${groups[${#groups[@]}-1]}" == 1 && "${p:i+1:1}" == [*+?\{] ]] && return 1
-      unset "groups[${#groups[@]}-1]"
+      kind=quantifier
+      d=$((d + 1))
+      cur[d]=1 nul[d]=0 bnd[d]=0
+    elif [[ "$c" == ')' ]] && (( d > 0 )); then
+      (( cur[d] )) && nul[d]=$((nul[d] + 1))
+      (( nul[d] > 1 )) && return 1
+      gnul=${nul[d]} gbnd=${bnd[d]}
+      d=$((d - 1))
+      (( gbnd )) && bnd[d]=1
+      [[ "${p:i+1:1}" == [*+?\{] ]] && (( gnul || gbnd )) && return 1
+      (( gnul )) && kind=assert
+    fi
+    if [[ "$kind" == consume ]]; then
+      q="${p:i+1:1}"
+      [[ "$q" == '*' || "$q" == '?' || "$q" == '{' && "${p:i+2:1}" == 0 ]] || cur[d]=0
     fi
     for v in "${!out[@]}"; do out[v]="${out[v]}$add"; done
     i=$((i + 1))
   done
+  (( cur[0] )) && nul[0]=$((nul[0] + 1))
+  (( nul[0] > 1 )) && return 1
   printf '%s\n' "${out[@]}"
 }
 
-# valid_regexes <file> <source> <probe> [dest]: every pattern line must compile with
-# its engine and must not match the empty string. Deny patterns are written to dest
-# in the form the scan uses. Errors name the source and line only.
+# valid_regexes <file> <source> <probe> <dest>: every pattern line must compile with
+# its engine and must not match the empty string. Patterns are appended to dest in
+# the form the scan uses. Errors name the source and line only.
 valid_regexes() {
-  local file="$1" source="$2" probe_with="$3" dest="${4:-/dev/null}" n=0 line status variant
+  local file="$1" source="$2" probe_with="$3" dest="$4" n=0 line status variant
   local -a variants
   while IFS= read -r line || [[ -n "$line" ]]; do
     n=$((n + 1))
@@ -148,10 +180,15 @@ valid_regexes() {
       echo "error: $source pattern line $n uses an escape extended regex does not support" >&2
       return 1
     fi
+    # [[:<:]] and [[:>:]] exist only in the macOS library; use \< \> or \b.
+    if [[ "$line" == *'[[:<:]]'* || "$line" == *'[[:>:]]'* ]]; then
+      echo "error: $source pattern line $n uses a word-boundary class only macOS supports" >&2
+      return 1
+    fi
     variants=("$line")
-    if [[ "$probe_with" == deny_probe && "$GNU_ESCAPES" == 0 ]]; then
+    if [[ "$GNU_ESCAPES" == 0 ]]; then
       if ! variant="$(portable "$line")"; then
-        echo "error: $source pattern line $n uses a construct git grep on this system cannot run exactly" >&2
+        echo "error: $source pattern line $n uses a construct the regex library on this system cannot run like GNU regex" >&2
         return 1
       fi
       variants=()
@@ -186,7 +223,6 @@ fi
 [[ -n "${PRIVACY_DENYLIST_EXTRA:-}" ]] && printf '%s\n' "$PRIVACY_DENYLIST_EXTRA" > "$extra_raw"
 lines "$DENY" | strip > "$tracked"
 { lines "$local_raw"; lines "$extra_raw"; } | strip > "$extra"
-[[ -f "$ALLOW" ]] && lines "$ALLOW" | strip > "$allow_patterns"
 
 if [[ ! -s "$tracked" ]]; then
   echo "error: $DENY has no patterns" >&2
@@ -195,7 +231,7 @@ fi
 valid_regexes "$DENY" "tracked" deny_probe "$patterns" || exit 2
 valid_regexes "$local_raw" "local" deny_probe "$patterns" || exit 2
 valid_regexes "$extra_raw" "extra" deny_probe "$patterns" || exit 2
-[[ -f "$ALLOW" ]] && { valid_regexes "$ALLOW" "allowlist" allow_probe || exit 2; }
+[[ -f "$ALLOW" ]] && { valid_regexes "$ALLOW" "allowlist" allow_probe "$allow_patterns" || exit 2; }
 if [[ -s "$allow_patterns" ]] && [[ -z "$(printf '%s\n' 'zz/canary.md:1:canary.ts''.net' | grep -avEf "$allow_patterns")" ]]; then
   echo "error: allowlist is too broad; it would hide an obvious match" >&2
   exit 2

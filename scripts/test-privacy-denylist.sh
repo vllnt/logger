@@ -20,17 +20,28 @@ git -C "$REPO" config user.name test
 failures=0
 LAST_OUTPUT=""
 
+# Where git grep has GNU regex (Linux) a pattern runs as written; on macOS the
+# script refuses what that library cannot run the same way. MATCH_OR_REFUSED and
+# PASS_OR_REFUSED are the exits expected on this machine.
+printf 'a b\n' > "$REPO/probe.txt"
+if (cd "$REPO" && git grep --no-index -qiE -e '^\<\w\b\s\S\>$' -- probe.txt); then
+  MATCH_OR_REFUSED=1 PASS_OR_REFUSED=0
+else
+  MATCH_OR_REFUSED=2 PASS_OR_REFUSED=2
+fi
+rm "$REPO/probe.txt"
+
 # plant <text>: write a one-line fixture.
 plant() { printf '%s\n' "$1" > "$REPO/doc.md"; }
 
-# check <name> <expected exit, or exits joined by |> [VAR=value ...]
+# check <name> <expected exit> [VAR=value ...]
 check() {
   local name="$1" expected="$2"; shift 2
   git -C "$REPO" add -A
   local status
   LAST_OUTPUT="$(cd "$REPO" && env "$@" bash scripts/privacy-denylist.sh 2>&1)"
   status=$?
-  if [[ "|$expected|" != *"|$status|"* ]]; then
+  if [[ "$status" != "$expected" ]]; then
     printf 'FAIL %s: expected exit %s, got %s\n%s\n' "$name" "$expected" "$status" "$LAST_OUTPUT" >&2
     failures=$((failures + 1))
     return
@@ -145,17 +156,27 @@ check "word-start and word-end private pattern fails" 1 'PRIVACY_DENYLIST_EXTRA=
 check "class escapes in a private pattern fail" 1 'PRIVACY_DENYLIST_EXTRA=acme\s\S*\W\w+'
 check "word boundary inside a word does not match" 0 'PRIVACY_DENYLIST_EXTRA=\bcme\b'
 check "escapes inside brackets stay literal" 0 'PRIVACY_DENYLIST_EXTRA=acme[\s]+widget'
-check "non-boundary escape matches or is an error, never a pass" '1|2' 'PRIVACY_DENYLIST_EXTRA=a\Bcme'
+check "non-boundary escape matches, or is refused on macOS" "$MATCH_OR_REFUSED" 'PRIVACY_DENYLIST_EXTRA=a\Bcme'
 refute "non-boundary pattern text leaked to output" "acme"
-check "word boundary in a repeated group matches or is an error, never a pass" '1|2' 'PRIVACY_DENYLIST_EXTRA=(\bacme )+'
-check "buffer anchor escape is an error" 2 "PRIVACY_DENYLIST_EXTRA=acme\\'"
+check "word boundary in a repeated group matches, or is refused on macOS" "$MATCH_OR_REFUSED" 'PRIVACY_DENYLIST_EXTRA=(\bacme )+'
 check "word boundary before an optional letter still matches" 1 'PRIVACY_DENYLIST_EXTRA=[a-z]+\bx?[ ]'
 check "many word boundaries stay fast and match" 1 "PRIVACY_DENYLIST_EXTRA=$(printf '\\b%s\\b|' one two three four five six seven eight)\\bwidget\\b"
 check "bracket edge cases before a word boundary match" 1 'PRIVACY_DENYLIST_EXTRA=[]a]cme\b[^]x][[:space:]]widget\b'
 check "escaped backslash before b is a literal" 0 'PRIVACY_DENYLIST_EXTRA=\\bacme'
-check "back-reference matches or is an error, never a pass" '1|2' 'PRIVACY_DENYLIST_EXTRA=(t) \1eam'
-check "open lower bound matches or is an error, never a pass" '1|2' 'PRIVACY_DENYLIST_EXTRA=acme {,3}widget'
-check "optional group with a word boundary matches or is an error, never a pass" '1|2' 'PRIVACY_DENYLIST_EXTRA=acme(\b)?'
+check "back-reference matches, or is refused on macOS" "$MATCH_OR_REFUSED" 'PRIVACY_DENYLIST_EXTRA=(t) \1eam'
+check "open lower bound matches, or is refused on macOS" "$MATCH_OR_REFUSED" 'PRIVACY_DENYLIST_EXTRA=acme {,3}widget'
+check "optional group with a word boundary matches, or is refused on macOS" "$MATCH_OR_REFUSED" 'PRIVACY_DENYLIST_EXTRA=acme(\b)?'
+# The macOS library misses when two alternatives can match empty, or when a
+# quantified group holds one; it must refuse those, never pass.
+for construct in '(^|\b)acme' '(^|\<)acme' 'acme($|\b)' '(^|x?)acme' '(^| )?acme' '(-|^|\bx?)acme'; do
+  check "empty-alternative shape $construct matches, or is refused on macOS" "$MATCH_OR_REFUSED" "PRIVACY_DENYLIST_EXTRA=$construct"
+  refute "empty-alternative shape $construct leaked to output" "acme"
+done
+check "line start or a separator before a name matches" 1 'PRIVACY_DENYLIST_EXTRA=(^|[^a-z])acme'
+check "a separator or line end after a name matches" 1 'PRIVACY_DENYLIST_EXTRA=team([^a-z]|$)'
+check "macOS-only word-boundary class is an error" 2 'PRIVACY_DENYLIST_EXTRA=[[:<:]]acme'
+printf 'the acme  widget team' > "$REPO/doc.md"
+check "buffer anchor escape matches, or is refused on macOS" "$MATCH_OR_REFUSED" "PRIVACY_DENYLIST_EXTRA=team\\'"
 plant "Plain documentation."
 
 printf 'acme-widget appears here\n' >> "$REPO/doc.md"
@@ -163,6 +184,13 @@ check "crlf and blank private lines are normalized" 1 "PRIVACY_DENYLIST_EXTRA=$(
 plant "Plain documentation."
 
 cp "$REPO/.privacy-allowlist" "$REPO/allow.bak"
+plant "mail someone@""company.io"
+printf ':[0-9]+:someone@company\\.io\\b$\n' >> "$REPO/.privacy-allowlist"
+check "allowlist entry with a word boundary hides its token" 0 NOOP=1
+cp "$REPO/allow.bak" "$REPO/.privacy-allowlist"
+printf ':[0-9]+:(^|\\b)someone@company\\.io$\n' >> "$REPO/.privacy-allowlist"
+check "allowlist shape the macOS library mishandles hides, or is refused on macOS" "$PASS_OR_REFUSED" NOOP=1
+cp "$REPO/allow.bak" "$REPO/.privacy-allowlist"
 plant "host: $TAILNET"
 printf '[unclosed\n' > "$REPO/.privacy-allowlist"
 check "invalid allowlist regex is an error, not a pass" 2 NOOP=1

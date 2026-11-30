@@ -69,10 +69,7 @@ jobs:
             exit 0
           fi
           if [[ "$code" -eq 2 && -n "${PRIVACY_DENYLIST_EXTRA:-}" ]]; then
-            echo "::warning title=Privacy guard::PRIVACY_DENYLIST_EXTRA has invalid regex line(s) for git grep -E. Re-running with the tracked denylist only. Fix the Actions secret."
-            unset PRIVACY_DENYLIST_EXTRA
-            bash scripts/privacy-denylist.sh
-            exit $?
+            echo "::error title=Privacy guard::PRIVACY_DENYLIST_EXTRA has an invalid pattern line (see the line number above). Fix the Actions secret; the check does not drop it."
           fi
           exit "$code"
       - name: Check commit emails and trailers

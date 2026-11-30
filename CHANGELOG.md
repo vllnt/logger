@@ -6,10 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.2.1] - 2026-11-30
 
-### Fixed
+### Changed
 
-- `consoleOutput` skips a `toJSON` function at the top level of the log data. Before, the line was
-  that function's result, or the text `undefined`, and lost `event`, `level` and `timestamp`.
 - Development only: the repository privacy check no longer silently misses or misreports on macOS.
   git grep on macOS reads `\b`, `\w`, `\s` and similar escapes as plain letters, and the macOS
   regex library (also behind grep) mishandles some alternations, so a pattern could miss a match
@@ -21,6 +19,11 @@ All notable changes to this project are documented here. The format follows
   patterns as written. In CI, an invalid `PRIVACY_DENYLIST_EXTRA` line now fails the job instead
   of dropping the whole secret. The package contents and commit email checks run under the macOS
   default bash 3.2.
+
+### Fixed
+
+- `consoleOutput` skips a `toJSON` function at the top level of the log data. Before, the line was
+  that function's result, or the text `undefined`, and lost `event`, `level` and `timestamp`.
 
 ## [0.2.0] - 2026-11-28
 

@@ -19,6 +19,8 @@ All notable changes to this project are documented here. The format follows
   patterns as written. In CI, an invalid `PRIVACY_DENYLIST_EXTRA` line now fails the job instead
   of dropping the whole secret. The package contents and commit email checks run under the macOS
   default bash 3.2.
+- Internal: the dev-only minimatch override moves to 11.0.9 (fixes GHSA-cf2h-pxjq-68xw in dev
+  tooling; the published package is unchanged).
 
 ### Fixed
 

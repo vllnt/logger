@@ -30,6 +30,11 @@ export function createPostHogOutput(capture: PostHogCapture): LogOutput {
   return (entry: LogEntry): void => {
     try {
       const { event, ...properties } = entry;
+      // A toJSON function from the data would make a client that serializes the
+      // properties send its result instead of them. A function is never sent anyway.
+      if (typeof properties.toJSON === "function") {
+        delete properties.toJSON;
+      }
       const result = capture(event, properties);
       if (isThenable(result)) {
         Promise.resolve(result).catch(() => {

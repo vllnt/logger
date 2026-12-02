@@ -127,7 +127,7 @@ Log calls never throw. These are the error messages and markers you can see, and
 
 | Error or message | Cause | Fix |
 | --- | --- | --- |
-| `[logger:serialize-error] event=<event> level=<level>` written instead of JSON | `consoleOutput` could not serialize the entry: a value has a throwing `toJSON`, a nested object has a throwing getter, or the data is nested thousands of levels deep. A field of this line that cannot be read is left out | Log plain, shallow data; convert class instances before logging |
+| `[logger:serialize-error] event=<event> level=<level>` written instead of JSON | `consoleOutput` could not serialize the entry: a nested value has a throwing `toJSON` (a `toJSON` function at the top level of the data is skipped), a nested object has a throwing getter, or the data is nested thousands of levels deep. A field of this line that cannot be read is left out | Log plain, shallow data; convert class instances before logging |
 | `"[Circular]"` as a field value | The data has a circular reference | None needed; log a plain copy to keep the full value |
 | `"error": "[unprintable error]"` in a `<label>.error` entry | `withTiming` caught a value whose conversion to a string throws | Throw `Error` instances |
 | The error from your function, after a `<label>.error` entry | `withTiming` and `withTimingSync` rethrow the original error | Catch it around the `withTiming` call |

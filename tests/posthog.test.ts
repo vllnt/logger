@@ -21,6 +21,43 @@ describe("createPostHogOutput", () => {
     });
   });
 
+  it("leaves out a toJSON function from the log data", () => {
+    const capture = vi.fn();
+    const output = createPostHogOutput(capture);
+
+    output({
+      event: "user.loaded",
+      level: "info",
+      timestamp: "2026-01-01T00:00:00Z",
+      toJSON: () => "replaced",
+      userId: "u1",
+    });
+
+    const properties = capture.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(properties).not.toHaveProperty("toJSON");
+    expect(JSON.parse(JSON.stringify(properties))).toEqual({
+      level: "info",
+      timestamp: "2026-01-01T00:00:00Z",
+      userId: "u1",
+    });
+  });
+
+  it("keeps a toJSON data field that is not a function", () => {
+    const capture = vi.fn();
+    createPostHogOutput(capture)({
+      event: "plain",
+      level: "info",
+      timestamp: "2026-01-01T00:00:00Z",
+      toJSON: "kept",
+    });
+
+    expect(capture).toHaveBeenCalledWith("plain", {
+      level: "info",
+      timestamp: "2026-01-01T00:00:00Z",
+      toJSON: "kept",
+    });
+  });
+
   it("swallows capture errors (AC-E2)", () => {
     const capture = vi.fn().mockImplementation(() => {
       throw new Error("PostHog SDK error");

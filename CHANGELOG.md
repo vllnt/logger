@@ -26,6 +26,9 @@ All notable changes to this project are documented here. The format follows
 
 - `consoleOutput` skips a `toJSON` function at the top level of the log data. Before, the line was
   that function's result, or the text `undefined`, and lost `event`, `level` and `timestamp`.
+- `createPostHogOutput` leaves a `toJSON` function at the top level of the log data out of the
+  properties it passes to `capture`. Before, a client that serializes the properties sent that
+  function's result instead of them.
 
 ## [0.2.0] - 2026-11-28
 

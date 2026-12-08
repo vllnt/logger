@@ -20,8 +20,8 @@ src/
 tests/          ← vitest tests, one file per module; package.test.ts checks the tarball and
                   docs/API.md; readme.test.ts checks README, llms.txt and package metadata;
                   workflows.test.ts checks that workflows build before testing and that CI and
-                  publish use only SHA-pinned actions/* actions; docs-helpers.ts is shared by
-                  the docs tests
+                  publish use only SHA-pinned actions/* actions; documentation-helpers.ts is
+                  shared by the docs tests
 docs/API.md     ← public API reference, shipped in the npm package
 llms.txt        ← agent index, shipped in the npm package
 ```
@@ -70,6 +70,13 @@ Node.js is pinned in `.node-version`; pnpm is pinned by `packageManager` in `pac
   mentions the retired `.ai` domain (links use `vllnt.com`).
 - `llms.txt` links shipped files with relative paths (`./docs/API.md`) and everything else
   with absolute URLs.
+
+## Foundation
+
+This package follows @vllnt/typescript and @vllnt/eslint-config strictly. Never turn off a tsconfig flag, add a
+local rule override or ignore, or use an inline eslint config to get green. A disable comment is for one line, names
+the rule and gives a reason (`// eslint-disable-next-line <rule> -- <why>`). If a rule is wrong, fix it in
+@vllnt/eslint-config. `pnpm lint` and `pnpm check-types` pass with zero warnings.
 
 ## Publishing
 

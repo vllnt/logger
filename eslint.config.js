@@ -1,14 +1,12 @@
-import baseConfig from "@vllnt/eslint-config/nodejs";
+import ignores from "@vllnt/eslint-config/ignores";
+import nodejs from "@vllnt/eslint-config/nodejs";
 
 export default [
+  ...ignores,
+  ...nodejs,
   {
-    ignores: [
-      "node_modules/**",
-      "dist/**",
-      "eslint.config.js",
-      "*.config.*",
-      "tests/**",
-    ],
+    languageOptions: {
+      parserOptions: { project: "./tsconfig.lint.json", projectService: false },
+    },
   },
-  ...baseConfig,
 ];

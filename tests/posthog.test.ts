@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+
 import { createPostHogOutput } from "../src/posthog.js";
 
 describe("createPostHogOutput", () => {
@@ -64,13 +65,13 @@ describe("createPostHogOutput", () => {
     });
     const output = createPostHogOutput(capture);
 
-    expect(() =>
+    expect(() => {
       output({
         event: "test",
         level: "info",
         timestamp: "2026-01-01T00:00:00Z",
-      }),
-    ).not.toThrow();
+      });
+    }).not.toThrow();
   });
 
   it("handles rejected promises returned by capture", async () => {
@@ -78,13 +79,13 @@ describe("createPostHogOutput", () => {
     const catchSpy = vi.spyOn(rejected, "catch");
     const output = createPostHogOutput(() => rejected);
 
-    expect(() =>
+    expect(() => {
       output({
         event: "test",
         level: "info",
         timestamp: "2026-01-01T00:00:00Z",
-      }),
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
     expect(catchSpy).toHaveBeenCalledOnce();
     await expect(rejected).rejects.toThrow("network");
@@ -96,6 +97,7 @@ describe("createPostHogOutput", () => {
     const then = vi.fn((_: unknown, reject: (reason: unknown) => void) => {
       reject(new Error("network"));
     });
+    // eslint-disable-next-line unicorn/no-thenable -- the test checks that a non-native thenable capture result is handled
     const output = createPostHogOutput(() => ({ then }));
 
     try {
@@ -130,22 +132,23 @@ describe("createPostHogOutput", () => {
       timestamp: "2026-01-01T00:00:00Z",
       userId: "123",
     });
-    expect(capture.mock.calls[0]![1]).not.toBe(entry);
+    expect(capture.mock.calls[0]?.[1]).not.toBe(entry);
   });
 
   it("ignores a capture result whose then getter throws", () => {
     const output = createPostHogOutput(() => ({
+      // eslint-disable-next-line unicorn/no-thenable -- the test checks a capture result whose then getter throws
       get then(): never {
         throw new Error("getter");
       },
     }));
 
-    expect(() =>
+    expect(() => {
       output({
         event: "test",
         level: "info",
         timestamp: "2026-01-01T00:00:00Z",
-      }),
-    ).not.toThrow();
+      });
+    }).not.toThrow();
   });
 });

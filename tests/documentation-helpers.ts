@@ -5,17 +5,30 @@
  * the built package.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import ts from "typescript";
 
 /** Repository root. */
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Shipped Markdown and text docs. */
-export const shippedDocs = ["llms.txt", "README.md", "docs/API.md", "CHANGELOG.md"];
+export const shippedDocuments = [
+  "llms.txt",
+  "README.md",
+  "docs/API.md",
+  "CHANGELOG.md",
+];
 
 type ExportTarget = { import: string; types: string };
 
@@ -24,12 +37,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isExportTarget(value: unknown): value is ExportTarget {
-  return isRecord(value) && typeof value.import === "string" && typeof value.types === "string";
+  return (
+    isRecord(value) &&
+    typeof value.import === "string" &&
+    typeof value.types === "string"
+  );
 }
 
 /** Parsed `package.json`. */
 export const manifest: Record<string, unknown> = (() => {
-  const parsed: unknown = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const parsed: unknown = JSON.parse(
+    readFileSync(join(root, "package.json"), "utf8"),
+  );
   if (!isRecord(parsed)) {
     throw new Error("package.json is not an object");
   }
@@ -57,15 +76,20 @@ export const entries = exportTargets.map(([subpath, target]) => ({
 
 /** Paths `npm pack` would publish. */
 export function packedFiles(): Set<string> {
-  const out = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
-    cwd: root,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  });
+  const out = execFileSync(
+    "npm",
+    ["pack", "--dry-run", "--json", "--ignore-scripts"],
+    {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    },
+  );
   const result: unknown = JSON.parse(out);
-  const files = Array.isArray(result) && isRecord(result[0]) ? result[0].files : [];
+  const files =
+    Array.isArray(result) && isRecord(result[0]) ? result[0].files : [];
   if (!Array.isArray(files)) {
-    throw new Error("npm pack returned no file list");
+    throw new TypeError("npm pack returned no file list");
   }
   return new Set(
     files.flatMap((file: unknown) =>
@@ -80,7 +104,10 @@ export function packedFiles(): Set<string> {
  */
 const sourceProgram = ts.createProgram(
   entries.map((entry) => join(root, entry.source)),
-  { module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext },
+  {
+    module: ts.ModuleKind.NodeNext,
+    moduleResolution: ts.ModuleResolutionKind.NodeNext,
+  },
 );
 ts.getPreEmitDiagnostics(sourceProgram);
 
@@ -95,7 +122,9 @@ export function exportSymbols(source: string): ts.Symbol[] {
   return checker
     .getExportsOfModule(moduleSymbol)
     .map((symbol) =>
-      symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol,
+      symbol.flags & ts.SymbolFlags.Alias
+        ? checker.getAliasedSymbol(symbol)
+        : symbol,
     );
 }
 
@@ -105,8 +134,10 @@ export function exportsOf(source: string): string[] {
 }
 
 /** TSDoc summary of an exported symbol, or "" when it has none. */
-export function docSummary(symbol: ts.Symbol): string {
-  return ts.displayPartsToString(symbol.getDocumentationComment(sourceProgram.getTypeChecker()));
+export function documentSummary(symbol: ts.Symbol): string {
+  return ts.displayPartsToString(
+    symbol.getDocumentationComment(sourceProgram.getTypeChecker()),
+  );
 }
 
 /** Contents of a repository file. */
@@ -130,28 +161,33 @@ export function linkTarget(file: string, href: string): string {
 export function anchorsOf(markdown: string): Set<string> {
   const seen = new Map<string, number>();
   const anchors = new Set<string>();
-  const withoutCode = markdown.replace(/^```[\s\S]*?^```/gm, "");
-  for (const match of withoutCode.matchAll(/^#{1,6} (.+)$/gm)) {
+  const withoutCode = markdown.replaceAll(/^```[\s\S]*?^```/gm, "");
+  [...withoutCode.matchAll(/^#{1,6} (.+)$/gm)].forEach((match) => {
     const base = (match[1] ?? "")
       .trim()
       .toLowerCase()
-      .replace(/[^\p{L}\p{N}\p{M}\p{Pc} -]/gu, "")
-      .replace(/ /g, "-");
+      .replaceAll(/[^\p{L}\p{N}\p{M}\p{Pc} -]/gu, "")
+      .replaceAll(" ", "-");
     const count = seen.get(base) ?? 0;
     seen.set(base, count + 1);
     anchors.add(count === 0 ? base : `${base}-${count}`);
-  }
+  });
   return anchors;
 }
 
 /** A fenced code block: its info string, its code and the line numbers of its fences. */
-export type CodeBlock = { code: string; endLine: number; lang: string; startLine: number };
+export type CodeBlock = {
+  code: string;
+  endLine: number;
+  lang: string;
+  startLine: number;
+};
 
 /** Fenced code blocks of a Markdown text. */
 export function codeBlocks(markdown: string): CodeBlock[] {
   const blocks: CodeBlock[] = [];
   const lines = markdown.split("\n");
-  let open: { lang: string; startLine: number } | undefined;
+  let open: undefined | { lang: string; startLine: number };
   let body: string[] = [];
   lines.forEach((line, index) => {
     const fence = /^```(.*)$/.exec(line);
@@ -160,7 +196,11 @@ export function codeBlocks(markdown: string): CodeBlock[] {
       return;
     }
     if (open) {
-      blocks.push({ ...open, code: `${body.join("\n")}\n`, endLine: index + 1 });
+      blocks.push({
+        ...open,
+        code: `${body.join("\n")}\n`,
+        endLine: index + 1,
+      });
       open = undefined;
       body = [];
     } else {
@@ -171,7 +211,10 @@ export function codeBlocks(markdown: string): CodeBlock[] {
 }
 
 /** Type-checks in-memory files; returns readable diagnostics for them. */
-export function typeCheck(files: Map<string, string>, options: ts.CompilerOptions): string[] {
+export function typeCheck(
+  files: Map<string, string>,
+  options: ts.CompilerOptions,
+): string[] {
   const host = ts.createCompilerHost(options);
   const { fileExists, getSourceFile, readFile } = host;
   host.fileExists = (name) => files.has(name) || fileExists(name);
@@ -187,8 +230,10 @@ export function typeCheck(files: Map<string, string>, options: ts.CompilerOption
     .map((diagnostic) => {
       const message = `TS${diagnostic.code}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")}`;
       if (!diagnostic.file) return message;
-      const { line } = diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start ?? 0);
-      const text = diagnostic.file.text.split("\n")[line]?.trim();
+      const { line } = diagnostic.file.getLineAndCharacterOfPosition(
+        diagnostic.start ?? 0,
+      );
+      const text = diagnostic.file.text.split("\n")[line]?.trim() ?? "";
       return `${diagnostic.file.fileName}: ${text}\n  ${message}`;
     });
 }
@@ -204,9 +249,12 @@ export function createConsumerProject(prefix: string): string {
   writeFileSync(join(project, "package.json"), '{ "type": "module" }\n');
   mkdirSync(join(project, "node_modules", "@vllnt"), { recursive: true });
   symlinkSync(root, join(project, "node_modules", "@vllnt", "logger"));
-  for (const dependency of ["posthog-node", "vitest"]) {
-    symlinkSync(realpathSync(join(root, "node_modules", dependency)), join(project, "node_modules", dependency));
-  }
+  ["posthog-node", "vitest"].forEach((dependency) => {
+    symlinkSync(
+      realpathSync(join(root, "node_modules", dependency)),
+      join(project, "node_modules", dependency),
+    );
+  });
   return project;
 }
 
@@ -230,7 +278,9 @@ function normalizeOutput(line: string): string {
 
 /** The `// console.<method>: <line>` comments of an example, timestamps normalized. */
 export function documentedOutput(code: string): string[] {
-  return [...code.matchAll(/^\/\/ (console\.\w+: .+)$/gm)].map(([, line]) => normalizeOutput(line ?? ""));
+  return [...code.matchAll(/^\/\/ (console\.\w+: .+)$/gm)].map(([, line]) =>
+    normalizeOutput(line ?? ""),
+  );
 }
 
 const consoleShim =
@@ -241,16 +291,25 @@ const consoleShim =
  * unset, and returns the lines it prints. Console methods print
  * `console.<method>: <line>`; timestamps are normalized.
  */
-export function runExample(project: string, fileName: string, code: string): string[] {
+export function runExample(
+  project: string,
+  fileName: string,
+  code: string,
+): string[] {
   const file = join(project, fileName);
   const { outputText } = ts.transpileModule(code, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2022,
+    },
   });
   writeFileSync(file, consoleShim + outputText);
   const output = execFileSync(process.execPath, [file], {
     cwd: project,
     encoding: "utf8",
-    env: { ...process.env, LOG_LEVEL: "" },
+    env: Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => key !== "LOG_LEVEL"),
+    ),
     timeout: 20_000,
   });
   return output.split("\n").map(normalizeOutput);

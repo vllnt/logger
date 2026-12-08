@@ -1,10 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
+
 import { createConvexLogger } from "../src/convex.js";
 import type { LogLevel } from "../src/core.js";
 
+/** A loose check, as a caller might write for config, that lets any string through. */
+const isLooseLevel = (value: unknown): value is LogLevel =>
+  typeof value === "string";
+
 describe("createConvexLogger", () => {
   it("works without process global (AC-3, FH-1)", () => {
-    vi.spyOn(console, "info").mockImplementation(() => {});
+    vi.spyOn(console, "info").mockReturnValue();
 
     const saved = globalThis.process;
     // @ts-expect-error — intentionally removing process for isolation test
@@ -20,8 +25,8 @@ describe("createConvexLogger", () => {
   });
 
   it("uses provided log level", () => {
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
-    const debugSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
+    const debugSpy = vi.spyOn(console, "debug").mockReturnValue();
 
     const logger = createConvexLogger("test", "info");
     logger.debug("suppressed");
@@ -35,8 +40,8 @@ describe("createConvexLogger", () => {
   });
 
   it("defaults to info level", () => {
-    const debugSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const debugSpy = vi.spyOn(console, "debug").mockReturnValue();
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
 
     const logger = createConvexLogger("test");
     logger.debug("suppressed");
@@ -50,7 +55,7 @@ describe("createConvexLogger", () => {
   });
 
   it("ignores process.env.LOG_LEVEL", () => {
-    const debugSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
+    const debugSpy = vi.spyOn(console, "debug").mockReturnValue();
     process.env.LOG_LEVEL = "debug";
 
     try {
@@ -64,12 +69,12 @@ describe("createConvexLogger", () => {
   });
 
   it("emits debug at an explicit debug level, as one JSON line", () => {
-    const debugSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
+    const debugSpy = vi.spyOn(console, "debug").mockReturnValue();
 
     createConvexLogger("orders", "debug").debug("created", { orderId: "o_1" });
 
     expect(debugSpy).toHaveBeenCalledOnce();
-    expect(JSON.parse(debugSpy.mock.calls[0]![0] as string)).toEqual({
+    expect(JSON.parse(debugSpy.mock.calls[0]?.[0] as string)).toEqual({
       event: "orders.created",
       level: "debug",
       orderId: "o_1",
@@ -79,12 +84,9 @@ describe("createConvexLogger", () => {
   });
 
   it("falls back to info for an invalid runtime level", () => {
-    const debugSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const debugSpy = vi.spyOn(console, "debug").mockReturnValue();
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
 
-    /** A loose check, as a caller might write for config, that lets any string through. */
-    const isLooseLevel = (value: unknown): value is LogLevel =>
-      typeof value === "string";
     const runtimeLevel: unknown = Reflect.get({ level: "verbose" }, "level");
     if (!isLooseLevel(runtimeLevel)) {
       expect.unreachable("the runtime level is a string");

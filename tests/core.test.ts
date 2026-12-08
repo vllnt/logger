@@ -2,19 +2,48 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
+
 import { describe, expect, it, vi } from "vitest";
+
 import {
   composeOutputs,
   consoleOutput,
   createExtendedLogger,
   createLogger,
-  formatLogEntry,
-  parseLogLevel,
   type ExtendedLogger,
+  formatLogEntry,
   type LogEntry,
   type LogLevel,
   type LogOutput,
+  parseLogLevel,
 } from "../src/core.js";
+
+/** An extended logger at `level` that collects its entries. */
+const setupTiming = (
+  level: LogLevel = "debug",
+): { entries: LogEntry[]; logger: ExtendedLogger } => {
+  const entries: LogEntry[] = [];
+  const logger = createExtendedLogger("t", {
+    getLogLevel: () => level,
+    output: (entry) => entries.push(entry),
+  });
+  return { entries, logger };
+};
+
+const fail = (): never => {
+  throw new Error("fail");
+};
+
+const failAsync = (): Promise<never> => Promise.reject(new Error("fail"));
+
+/** The `err` field of the line consoleOutput writes for `error`. */
+const written = (error: unknown): Record<string, unknown> => {
+  const infoSpy = vi.spyOn(console, "info").mockReturnValue();
+  consoleOutput(formatLogEntry("info", "e", { err: error }));
+  const line = infoSpy.mock.calls[0]?.[0] as string;
+  infoSpy.mockRestore();
+  return (JSON.parse(line) as { err: Record<string, unknown> }).err;
+};
 
 describe("parseLogLevel", () => {
   it("parses valid log levels", () => {
@@ -31,6 +60,7 @@ describe("parseLogLevel", () => {
 
   it("returns default for invalid values (AC-E1)", () => {
     expect(parseLogLevel("verbose")).toBe("info");
+    // eslint-disable-next-line unicorn/no-useless-undefined -- parseLogLevel takes `string | undefined` as a required parameter, so TypeScript needs the explicit undefined
     expect(parseLogLevel(undefined)).toBe("info");
     expect(parseLogLevel("")).toBe("info");
     expect(parseLogLevel("  ")).toBe("info");
@@ -105,9 +135,9 @@ describe("createLogger", () => {
     logger.info("login", { userId: "123" });
 
     expect(entries).toHaveLength(1);
-    expect(entries[0]!.event).toBe("auth.login");
-    expect(entries[0]!.level).toBe("info");
-    expect(entries[0]!.userId).toBe("123");
+    expect(entries[0]?.event).toBe("auth.login");
+    expect(entries[0]?.level).toBe("info");
+    expect(entries[0]?.userId).toBe("123");
   });
 
   it("filters by log level (AC-2)", () => {
@@ -124,8 +154,8 @@ describe("createLogger", () => {
     logger.error("kept");
 
     expect(entries).toHaveLength(2);
-    expect(entries[0]!.level).toBe("warn");
-    expect(entries[1]!.level).toBe("error");
+    expect(entries[0]?.level).toBe("warn");
+    expect(entries[1]?.level).toBe("error");
   });
 
   it("logs with all four levels", () => {
@@ -153,10 +183,10 @@ describe("createLogger", () => {
     });
 
     logger.info("empty");
-    const entry = entries[0]!;
-    expect(entry.event).toBe("test.empty");
-    expect(entry.level).toBe("info");
-    expect(entry.timestamp).toBeDefined();
+    const entry = entries[0];
+    expect(entry?.event).toBe("test.empty");
+    expect(entry?.level).toBe("info");
+    expect(entry?.timestamp).toBeDefined();
   });
 
   it.each([
@@ -202,13 +232,15 @@ describe("createExtendedLogger", () => {
       output,
     });
 
-    const result = await logger.withTiming("db.query", async () => "data");
+    const result = await logger.withTiming("db.query", () =>
+      Promise.resolve("data"),
+    );
 
     expect(result).toBe("data");
     expect(entries).toHaveLength(2);
-    expect(entries[0]!.event).toBe("test.db.query.start");
-    expect(entries[1]!.event).toBe("test.db.query.complete");
-    expect(entries[1]!.durationMs).toBeTypeOf("number");
+    expect(entries[0]?.event).toBe("test.db.query.start");
+    expect(entries[1]?.event).toBe("test.db.query.complete");
+    expect(entries[1]?.durationMs).toBeTypeOf("number");
   });
 
   it("withTiming logs error and re-throws (AC-12)", async () => {
@@ -220,16 +252,14 @@ describe("createExtendedLogger", () => {
     });
 
     await expect(
-      logger.withTiming("op", async () => {
-        throw new Error("fail");
-      }),
+      logger.withTiming("op", () => Promise.reject(new Error("fail"))),
     ).rejects.toThrow("fail");
 
     expect(entries).toHaveLength(2);
-    expect(entries[1]!.event).toBe("test.op.error");
-    expect(entries[1]!.level).toBe("error");
-    expect(entries[1]!.durationMs).toBeTypeOf("number");
-    expect(entries[1]!.error).toBe("fail");
+    expect(entries[1]?.event).toBe("test.op.error");
+    expect(entries[1]?.level).toBe("error");
+    expect(entries[1]?.durationMs).toBeTypeOf("number");
+    expect(entries[1]?.error).toBe("fail");
   });
 
   it("withTimingSync works", () => {
@@ -243,7 +273,7 @@ describe("createExtendedLogger", () => {
     const result = logger.withTimingSync("op", () => 42);
     expect(result).toBe(42);
     expect(entries).toHaveLength(2);
-    expect(entries[1]!.event).toBe("test.op.complete");
+    expect(entries[1]?.event).toBe("test.op.complete");
   });
 
   it("withTimingSync logs error and re-throws", () => {
@@ -261,33 +291,21 @@ describe("createExtendedLogger", () => {
     ).toThrow("sync-fail");
 
     expect(entries).toHaveLength(2);
-    expect(entries[1]!.event).toBe("test.op.error");
-    expect(entries[1]!.level).toBe("error");
-    expect(entries[1]!.durationMs).toBeTypeOf("number");
-    expect(entries[1]!.error).toBe("sync-fail");
+    expect(entries[1]?.event).toBe("test.op.error");
+    expect(entries[1]?.level).toBe("error");
+    expect(entries[1]?.durationMs).toBeTypeOf("number");
+    expect(entries[1]?.error).toBe("sync-fail");
   });
 
   describe("timing entries", () => {
-    const setup = (
-      level: LogLevel = "debug",
-    ): { entries: LogEntry[]; logger: ExtendedLogger } => {
-      const entries: LogEntry[] = [];
-      const logger = createExtendedLogger("t", {
-        getLogLevel: () => level,
-        output: (entry) => entries.push(entry),
-      });
-      return { entries, logger };
-    };
-    const fail = (): never => {
-      throw new Error("fail");
-    };
-
     it("withTiming puts extraData in .start, .complete and .error, at info and error", async () => {
-      const { entries, logger } = setup();
+      const { entries, logger } = setupTiming();
 
-      await logger.withTiming("ok", async () => 1, { table: "users" });
+      await logger.withTiming("ok", () => Promise.resolve(1), {
+        table: "users",
+      });
       await expect(
-        logger.withTiming("bad", async () => fail(), { table: "users" }),
+        logger.withTiming("bad", failAsync, { table: "users" }),
       ).rejects.toThrow("fail");
 
       expect(
@@ -301,7 +319,7 @@ describe("createExtendedLogger", () => {
     });
 
     it("withTimingSync puts extraData in .start, .complete and .error, at info and error", () => {
-      const { entries, logger } = setup();
+      const { entries, logger } = setupTiming();
 
       logger.withTimingSync("ok", () => 1, { table: "users" });
       expect(() =>
@@ -319,12 +337,10 @@ describe("createExtendedLogger", () => {
     });
 
     it("emits only .error at a warn threshold", async () => {
-      const { entries, logger } = setup("warn");
+      const { entries, logger } = setupTiming("warn");
 
-      await logger.withTiming("a", async () => 1);
-      await expect(
-        logger.withTiming("b", async () => fail()),
-      ).rejects.toThrow();
+      await logger.withTiming("a", () => Promise.resolve(1));
+      await expect(logger.withTiming("b", failAsync)).rejects.toThrow();
       logger.withTimingSync("c", () => 1);
       expect(() => logger.withTimingSync("d", fail)).toThrow();
 
@@ -341,13 +357,14 @@ describe("createExtendedLogger", () => {
     ])(
       "logs a thrown non-Error value (%s) as String(value)",
       async (_, value, logged) => {
-        const { entries, logger } = setup();
+        const { entries, logger } = setupTiming();
         const throwValue = (): never => {
+          // eslint-disable-next-line @typescript-eslint/only-throw-error -- the test checks how a thrown non-Error value is logged
           throw value;
         };
 
         await expect(
-          logger.withTiming("op", async () => throwValue()),
+          logger.withTiming("op", () => Promise.resolve().then(throwValue)),
         ).rejects.toBe(value);
         expect(() => logger.withTimingSync("op", throwValue)).toThrow();
 
@@ -360,17 +377,18 @@ describe("createExtendedLogger", () => {
     );
 
     it("withTiming logs a placeholder when a rejected value cannot be printed", async () => {
-      const { entries, logger } = setup();
+      const { entries, logger } = setupTiming();
       const unprintable = Object.create(null) as object;
 
       await expect(
+        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the test checks how a non-Error rejection is logged
         logger.withTiming("op", () => Promise.reject(unprintable)),
       ).rejects.toBe(unprintable);
-      expect(entries.at(-1)!.error).toBe("[unprintable error]");
+      expect(entries.at(-1)?.error).toBe("[unprintable error]");
     });
 
     it("withTiming rejects, and logs .error, when execute throws synchronously", async () => {
-      const { entries, logger } = setup();
+      const { entries, logger } = setupTiming();
 
       const result = logger.withTiming("op", () => {
         throw new Error("sync");
@@ -384,29 +402,29 @@ describe("createExtendedLogger", () => {
     });
 
     it("overwrites extraData.durationMs in .complete and .error, and extraData.error in .error only", async () => {
-      const { entries, logger } = setup();
+      const { entries, logger } = setupTiming();
       const extraData = { durationMs: -1, error: "mine" };
 
-      await logger.withTiming("ok", async () => 1, extraData);
+      await logger.withTiming("ok", () => Promise.resolve(1), extraData);
       expect(() => logger.withTimingSync("bad", fail, extraData)).toThrow();
 
       const [okStart, okComplete, badStart, badError] = entries;
       expect(okStart).toMatchObject(extraData);
-      expect(okComplete!.durationMs).toBeGreaterThanOrEqual(0);
-      expect(okComplete!.error).toBe("mine");
+      expect(okComplete?.durationMs).toBeGreaterThanOrEqual(0);
+      expect(okComplete?.error).toBe("mine");
       expect(badStart).toMatchObject(extraData);
-      expect(badError!.durationMs).toBeGreaterThanOrEqual(0);
-      expect(badError!.error).toBe("fail");
+      expect(badError?.durationMs).toBeGreaterThanOrEqual(0);
+      expect(badError?.error).toBe("fail");
     });
   });
 });
 
 describe("consoleOutput", () => {
   it("routes to correct console method", () => {
-    const debugSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const debugSpy = vi.spyOn(console, "debug").mockReturnValue();
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
+    const warnSpy = vi.spyOn(console, "warn").mockReturnValue();
+    const errorSpy = vi.spyOn(console, "error").mockReturnValue();
 
     consoleOutput(formatLogEntry("debug", "d"));
     consoleOutput(formatLogEntry("info", "i"));
@@ -425,7 +443,7 @@ describe("consoleOutput", () => {
   });
 
   it("falls back to a minimal line for unserializable data (AC-9)", () => {
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
 
     const entry: LogEntry = {
       event: "test",
@@ -438,7 +456,9 @@ describe("consoleOutput", () => {
       },
     };
 
-    expect(() => consoleOutput(entry)).not.toThrow();
+    expect(() => {
+      consoleOutput(entry);
+    }).not.toThrow();
     expect(infoSpy).toHaveBeenCalledWith(
       "[logger:serialize-error] event=test level=info",
     );
@@ -447,27 +467,32 @@ describe("consoleOutput", () => {
   });
 
   it("keeps the entry when it holds a BigInt", () => {
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
 
     consoleOutput({ ...formatLogEntry("info", "big"), value: BigInt(123) });
 
-    const parsed = JSON.parse(infoSpy.mock.calls[0]![0] as string);
+    const parsed = JSON.parse(infoSpy.mock.calls[0]?.[0] as string);
     expect(parsed).toMatchObject({ event: "big", value: "123" });
 
     infoSpy.mockRestore();
   });
 
   it.each([
-    ["undefined", () => undefined],
+    [
+      "undefined",
+      (): void => {
+        // Returns nothing, so toJSON gives undefined.
+      },
+    ],
     ["another object", () => ({ id: "replaced" })],
   ])("ignores a toJSON function in data that returns %s", (_label, toJSON) => {
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
 
     consoleOutput(
       formatLogEntry("info", "user.loaded", { toJSON, userId: "u1" }),
     );
 
-    const line: unknown = infoSpy.mock.calls[0]![0];
+    const line: unknown = infoSpy.mock.calls[0]?.[0];
     expect(typeof line).toBe("string");
     const parsed = JSON.parse(line as string);
     expect(parsed).toMatchObject({
@@ -482,11 +507,11 @@ describe("consoleOutput", () => {
   });
 
   it("keeps a toJSON data field that is not a function", () => {
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
 
     consoleOutput(formatLogEntry("info", "plain", { toJSON: "kept" }));
 
-    expect(JSON.parse(infoSpy.mock.calls[0]![0] as string)).toMatchObject({
+    expect(JSON.parse(infoSpy.mock.calls[0]?.[0] as string)).toMatchObject({
       event: "plain",
       toJSON: "kept",
     });
@@ -495,14 +520,14 @@ describe("consoleOutput", () => {
   });
 
   it("serializes Error values with name, message and stack", () => {
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
 
     consoleOutput({
       ...formatLogEntry("info", "err"),
       error: new TypeError("bad input"),
     });
 
-    const parsed = JSON.parse(infoSpy.mock.calls[0]![0] as string);
+    const parsed = JSON.parse(infoSpy.mock.calls[0]?.[0] as string);
     expect(parsed.error).toMatchObject({
       message: "bad input",
       name: "TypeError",
@@ -513,7 +538,7 @@ describe("consoleOutput", () => {
   });
 
   it("marks circular references and keeps repeated references", () => {
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
     const circular: Record<string, unknown> = { id: 1 };
     circular.self = circular;
     const shared = { ok: true };
@@ -525,7 +550,7 @@ describe("consoleOutput", () => {
       circular,
     });
 
-    const parsed = JSON.parse(infoSpy.mock.calls[0]![0] as string);
+    const parsed = JSON.parse(infoSpy.mock.calls[0]?.[0] as string);
     expect(parsed.circular).toEqual({ id: 1, self: "[Circular]" });
     expect(parsed.a).toEqual({ ok: true });
     expect(parsed.b).toEqual({ ok: true });
@@ -538,13 +563,15 @@ describe("consoleOutput", () => {
       throw new Error("console closed");
     });
 
-    expect(() => consoleOutput(formatLogEntry("info", "x"))).not.toThrow();
+    expect(() => {
+      consoleOutput(formatLogEntry("info", "x"));
+    }).not.toThrow();
 
     infoSpy.mockRestore();
   });
 
   it("does not throw when the event getter throws", () => {
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
     const entry = {
       get event(): string {
         throw new Error("x");
@@ -553,14 +580,16 @@ describe("consoleOutput", () => {
       timestamp: "t",
     } as LogEntry;
 
-    expect(() => consoleOutput(entry)).not.toThrow();
+    expect(() => {
+      consoleOutput(entry);
+    }).not.toThrow();
     expect(infoSpy).toHaveBeenCalledWith("[logger:serialize-error] level=info");
 
     infoSpy.mockRestore();
   });
 
   it("does not throw when the level getter throws", () => {
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
     const entry = {
       event: "e",
       get level(): LogEntry["level"] {
@@ -569,14 +598,16 @@ describe("consoleOutput", () => {
       timestamp: "t",
     } as LogEntry;
 
-    expect(() => consoleOutput(entry)).not.toThrow();
+    expect(() => {
+      consoleOutput(entry);
+    }).not.toThrow();
     expect(infoSpy).toHaveBeenCalledWith("[logger:serialize-error] event=e");
 
     infoSpy.mockRestore();
   });
 
   it("serializes an Error from another realm with name, message and stack", () => {
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
 
     consoleOutput(
       formatLogEntry("info", "e", {
@@ -584,7 +615,7 @@ describe("consoleOutput", () => {
       }),
     );
 
-    const parsed = JSON.parse(infoSpy.mock.calls[0]![0] as string);
+    const parsed = JSON.parse(infoSpy.mock.calls[0]?.[0] as string);
     expect(parsed.err).toMatchObject({ message: "x", name: "TypeError" });
     expect(parsed.err.stack).toContain("x");
 
@@ -592,7 +623,7 @@ describe("consoleOutput", () => {
   });
 
   it("reads a spoofed Error without throwing on its getters", () => {
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
     const spoofed = {
       get message(): string {
         throw new Error("getter");
@@ -603,25 +634,20 @@ describe("consoleOutput", () => {
 
     consoleOutput(formatLogEntry("info", "e", { err: spoofed }));
 
-    const parsed = JSON.parse(infoSpy.mock.calls[0]![0] as string);
+    const parsed = JSON.parse(infoSpy.mock.calls[0]?.[0] as string);
     expect(parsed.err).toEqual({ name: "Spoof" });
 
     infoSpy.mockRestore();
   });
 
   describe("keeps the own fields of an Error", () => {
-    const written = (err: unknown): Record<string, unknown> => {
-      const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
-      consoleOutput(formatLogEntry("info", "e", { err }));
-      const line = infoSpy.mock.calls[0]![0] as string;
-      infoSpy.mockRestore();
-      return (JSON.parse(line) as { err: Record<string, unknown> }).err;
-    };
-
     it("of a Node system error", () => {
-      const err = Object.assign(new Error("x"), { code: "ENOENT", errno: -2 });
+      const error = Object.assign(new Error("x"), {
+        code: "ENOENT",
+        errno: -2,
+      });
 
-      expect(written(err)).toEqual({
+      expect(written(error)).toEqual({
         code: "ENOENT",
         errno: -2,
         message: "x",
@@ -631,14 +657,14 @@ describe("consoleOutput", () => {
     });
 
     it("of a real fs error", () => {
-      let err: unknown;
+      let error_: unknown;
       try {
         readFileSync(join(tmpdir(), "vllnt-logger-missing", "missing.txt"));
       } catch (error) {
-        err = error;
+        error_ = error;
       }
 
-      expect(written(err)).toMatchObject({
+      expect(written(error_)).toMatchObject({
         code: "ENOENT",
         errno: expect.any(Number),
         name: "Error",
@@ -647,11 +673,11 @@ describe("consoleOutput", () => {
     });
 
     it("of an Error from another realm", () => {
-      const err = runInNewContext(
+      const error = runInNewContext(
         'Object.assign(new TypeError("x"), { code: "E_VM" })',
       ) as unknown;
 
-      expect(written(err)).toMatchObject({
+      expect(written(error)).toMatchObject({
         code: "E_VM",
         message: "x",
         name: "TypeError",
@@ -659,7 +685,7 @@ describe("consoleOutput", () => {
     });
 
     it("skips an own getter that throws", () => {
-      const err = Object.defineProperty(
+      const error = Object.defineProperty(
         Object.assign(new Error("x"), { code: "E1" }),
         "bad",
         {
@@ -670,7 +696,7 @@ describe("consoleOutput", () => {
         },
       );
 
-      expect(written(err)).toEqual({
+      expect(written(error)).toEqual({
         code: "E1",
         message: "x",
         name: "Error",
@@ -679,31 +705,34 @@ describe("consoleOutput", () => {
     });
 
     it("keeps name and message when listing own fields throws", () => {
-      const err = new Proxy(new Error("x"), {
+      const error = new Proxy(new Error("x"), {
         ownKeys(): never {
           throw new Error("trap");
         },
       });
 
-      expect(written(err)).toMatchObject({ message: "x", name: "Error" });
+      expect(written(error)).toMatchObject({ message: "x", name: "Error" });
     });
 
     it("marks an own field that refers back to the Error as circular", () => {
-      const err = new Error("x") as Error & { self?: unknown };
-      err.self = err;
+      const error = new Error("x") as Error & { self?: unknown };
+      error.self = error;
 
-      expect(written(err)).toMatchObject({ message: "x", self: "[Circular]" });
+      expect(written(error)).toMatchObject({
+        message: "x",
+        self: "[Circular]",
+      });
     });
 
     it("writes an assigned name and a non-string message", () => {
-      const err = Object.assign(new Error("x"), { message: 42, name: "Own" });
+      const error = Object.assign(new Error("x"), { message: 42, name: "Own" });
 
-      expect(written(err)).toMatchObject({ message: 42, name: "Own" });
+      expect(written(error)).toMatchObject({ message: 42, name: "Own" });
     });
   });
 
   it("routes an unknown level to console.info", () => {
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
 
     consoleOutput({
       ...formatLogEntry("info", "x"),
@@ -718,13 +747,13 @@ describe("consoleOutput", () => {
   it.each(["debug", "info", "warn", "error"] as const)(
     "writes the %s entry as one JSON line",
     (level) => {
-      const spy = vi.spyOn(console, level).mockImplementation(() => {});
+      const spy = vi.spyOn(console, level).mockReturnValue();
       const entry = formatLogEntry(level, "e", { a: 1 });
 
       consoleOutput(entry);
 
       expect(spy).toHaveBeenCalledExactlyOnceWith(JSON.stringify(entry));
-      expect(JSON.parse(spy.mock.calls[0]![0] as string)).toEqual({
+      expect(JSON.parse(spy.mock.calls[0]?.[0] as string)).toEqual({
         a: 1,
         event: "e",
         level,
@@ -736,7 +765,7 @@ describe("consoleOutput", () => {
   );
 
   it("falls back to the minimal line for a deep throwing getter", () => {
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
 
     consoleOutput(
       formatLogEntry("info", "deep", {
@@ -758,7 +787,7 @@ describe("consoleOutput", () => {
   });
 
   it("writes values JSON cannot hold like JSON.stringify does", () => {
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
     const odd = {
       fn: () => 1,
       map: new Map([["k", 1]]),
@@ -772,12 +801,14 @@ describe("consoleOutput", () => {
       formatLogEntry("info", "odd", { ...odd, list: Object.values(odd) }),
     );
 
-    const parsed = JSON.parse(infoSpy.mock.calls[0]![0] as string);
+    const parsed = JSON.parse(infoSpy.mock.calls[0]?.[0] as string);
     expect(parsed).toEqual({
       event: "odd",
       level: "info",
+      // eslint-disable-next-line unicorn/no-null -- JSON writes null for these values, so the parsed line holds null
       list: [null, {}, null, {}, null, null],
       map: {},
+      // eslint-disable-next-line unicorn/no-null -- JSON writes NaN as null
       nan: null,
       set: {},
       timestamp: expect.any(String),
@@ -787,11 +818,11 @@ describe("consoleOutput", () => {
   });
 
   it("serializes an Error inside an array", () => {
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
 
     consoleOutput(formatLogEntry("info", "e", { errors: [new Error("x")] }));
 
-    const parsed = JSON.parse(infoSpy.mock.calls[0]![0] as string);
+    const parsed = JSON.parse(infoSpy.mock.calls[0]?.[0] as string);
     expect(parsed.errors).toEqual([
       { message: "x", name: "Error", stack: expect.stringContaining("x") },
     ]);
@@ -800,15 +831,15 @@ describe("consoleOutput", () => {
   });
 
   it("falls back to the minimal line for data nested 20,000 levels deep", () => {
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
-    let deep: Record<string, unknown> = {};
-    for (let index = 0; index < 20_000; index += 1) {
-      deep = { deep };
-    }
+    const infoSpy = vi.spyOn(console, "info").mockReturnValue();
+    const deep = Array.from({ length: 20_000 }).reduce<Record<string, unknown>>(
+      (inner) => ({ deep: inner }),
+      {},
+    );
 
-    expect(() =>
-      consoleOutput(formatLogEntry("info", "deep", deep)),
-    ).not.toThrow();
+    expect(() => {
+      consoleOutput(formatLogEntry("info", "deep", deep));
+    }).not.toThrow();
     expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
       "[logger:serialize-error] event=deep level=info",
     );
@@ -826,7 +857,9 @@ describe("never throws from a log call", () => {
       },
     });
 
-    expect(() => logger.error("e", { a: 1 })).not.toThrow();
+    expect(() => {
+      logger.error("e", { a: 1 });
+    }).not.toThrow();
   });
 
   it("swallows a throwing data getter", () => {
@@ -841,7 +874,9 @@ describe("never throws from a log call", () => {
       },
     };
 
-    expect(() => logger.info("e", data)).not.toThrow();
+    expect(() => {
+      logger.info("e", data);
+    }).not.toThrow();
     expect(entries).toHaveLength(0);
   });
 
@@ -903,10 +938,11 @@ describe("never throws from a log call", () => {
 
     expect(() =>
       logger.withTimingSync("op", () => {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- the test checks how a thrown non-Error value is logged
         throw unprintable;
       }),
     ).toThrow();
-    expect(entries.at(-1)!.error).toBe("[unprintable error]");
+    expect(entries.at(-1)?.error).toBe("[unprintable error]");
   });
 
   it("withTiming and withTimingSync log the message of an Error from another realm", async () => {
@@ -918,6 +954,7 @@ describe("never throws from a log call", () => {
     const foreign = runInNewContext('new TypeError("x")') as unknown;
 
     await expect(
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the value is an Error from another realm, which the type checker cannot see
       logger.withTiming("op", () => Promise.reject(foreign)),
     ).rejects.toBe(foreign);
     expect(() =>
@@ -942,13 +979,14 @@ describe("never throws from a log call", () => {
     let thrown: unknown;
     try {
       logger.withTimingSync("op", () => {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- the test checks how a thrown revoked Proxy is logged
         throw proxy;
       });
     } catch (error) {
       thrown = error;
     }
     expect(thrown === proxy).toBe(true);
-    expect(entries.at(-1)!.error).toBe("[unprintable error]");
+    expect(entries.at(-1)?.error).toBe("[unprintable error]");
   });
 
   it("withTimingSync logs String(error) when an Error's message is not a string", () => {
@@ -957,25 +995,17 @@ describe("never throws from a log call", () => {
       getLogLevel: () => "debug",
       output: (entry) => entries.push(entry),
     });
-    const err = Object.assign(new Error("x"), { message: 42 });
+    const error = Object.assign(new Error("x"), { message: 42 });
 
     expect(() =>
       logger.withTimingSync("op", () => {
-        throw err;
+        throw error;
       }),
     ).toThrow();
-    expect(entries.at(-1)!.error).toBe("Error: 42");
+    expect(entries.at(-1)?.error).toBe("Error: 42");
   });
 
   describe("withTiming with extraData that has a throwing getter", () => {
-    const setup = (): { entries: LogEntry[]; logger: ExtendedLogger } => {
-      const entries: LogEntry[] = [];
-      const logger = createExtendedLogger("t", {
-        getLogLevel: () => "debug",
-        output: (entry) => entries.push(entry),
-      });
-      return { entries, logger };
-    };
     const badData = {
       get bad(): string {
         throw new Error("getter");
@@ -983,7 +1013,7 @@ describe("never throws from a log call", () => {
     };
 
     it("withTiming returns the result and drops the entries", async () => {
-      const { entries, logger } = setup();
+      const { entries, logger } = setupTiming();
 
       await expect(
         logger.withTiming("op", () => Promise.resolve(42), badData),
@@ -992,7 +1022,7 @@ describe("never throws from a log call", () => {
     });
 
     it("withTiming rethrows the original error", async () => {
-      const { entries, logger } = setup();
+      const { entries, logger } = setupTiming();
       const failure = new Error("work failed");
 
       await expect(
@@ -1002,14 +1032,14 @@ describe("never throws from a log call", () => {
     });
 
     it("withTimingSync returns the result and drops the entries", () => {
-      const { entries, logger } = setup();
+      const { entries, logger } = setupTiming();
 
       expect(logger.withTimingSync("op", () => 42, badData)).toBe(42);
       expect(entries).toHaveLength(0);
     });
 
     it("withTimingSync still logs the entries that can be built", () => {
-      const { entries, logger } = setup();
+      const { entries, logger } = setupTiming();
       let reads = 0;
       const failsAfterFirstRead = {
         get flaky(): number {
@@ -1028,7 +1058,7 @@ describe("never throws from a log call", () => {
     });
 
     it("withTimingSync rethrows the original error", () => {
-      const { entries, logger } = setup();
+      const { entries, logger } = setupTiming();
       const failure = new Error("work failed");
 
       expect(() =>
@@ -1071,13 +1101,17 @@ describe("composeOutputs", () => {
     );
 
     const entry = formatLogEntry("info", "test");
-    expect(() => composed(entry)).not.toThrow();
+    expect(() => {
+      composed(entry);
+    }).not.toThrow();
     expect(received).toHaveLength(1);
   });
 
   it("handles 0 outputs without crashing (EC4)", () => {
     const composed = composeOutputs();
-    expect(() => composed(formatLogEntry("info", "test"))).not.toThrow();
+    expect(() => {
+      composed(formatLogEntry("info", "test"));
+    }).not.toThrow();
   });
 
   it("calls outputs in order, after a throwing one too, with the same entry object", () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import {
   createExtendedLogger,
   createLogger,
@@ -18,10 +19,10 @@ describe("createTestOutput", () => {
     logger.warn("second", { b: 2 });
 
     expect(entries).toHaveLength(2);
-    expect(entries[0]!.event).toBe("test.first");
-    expect(entries[0]!.a).toBe(1);
-    expect(entries[1]!.event).toBe("test.second");
-    expect(entries[1]!.level).toBe("warn");
+    expect(entries[0]?.event).toBe("test.first");
+    expect(entries[0]?.a).toBe(1);
+    expect(entries[1]?.event).toBe("test.second");
+    expect(entries[1]?.level).toBe("warn");
   });
 
   it("starts with empty entries", () => {
@@ -57,7 +58,7 @@ describe("createTestOutput", () => {
       output,
     });
 
-    await logger.withTiming("async", async () => 1);
+    await logger.withTiming("async", () => Promise.resolve(1));
     logger.withTimingSync("sync", () => 1);
 
     expect(entries.map((entry) => entry.event)).toEqual([
